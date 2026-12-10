@@ -60,48 +60,97 @@ func TestLoadTokenFromFile(t *testing.T) {
 	}
 }
 
+func setTokens(t *testing.T, want tokens) {
+	t.Helper()
+	for name, token := range map[string]string{
+		"GANTRY_TOKEN":           want.api,
+		"GANTRY_UI_TOKEN":        want.ui,
+		"GANTRY_INVENTORY_TOKEN": want.inventory,
+	} {
+		t.Setenv(name, token)
+		t.Setenv(name+"_FILE", "")
+	}
+}
+
 func TestLoadTokens(t *testing.T) {
-	const a, b = "9c1f2a7e4b80d36512ef0a8c7d94b6e3", "4e7b0c2d9a1f58e6b3d07c4a2e9f1b85"
+	const (
+		a = "9c1f2a7e4b80d36512ef0a8c7d94b6e3"
+		b = "4e7b0c2d9a1f58e6b3d07c4a2e9f1b85"
+		c = "d2806f4b1e9357ac08e5b7f3610c9d4a"
+	)
 	tests := []struct {
-		name, api, ui string
-		err           string // part of the error, "" for none
+		name   string
+		tokens tokens
+		err    string // part of the error, "" for none
 	}{
-		{"both", a, b, ""},
-		{"API only", a, "", ""},
-		{"web login only", "", b, ""},
-		{"none", "", "", "GANTRY_TOKEN (API), GANTRY_UI_TOKEN (web login), GANTRY_OIDC_ISSUER"},
-		{"the same", a, a, "are the same"},
-		{"weak API token", "change-me", b, "GANTRY_TOKEN is too short"},
-		{"weak web login token", a, "change-me", "GANTRY_UI_TOKEN is too short"},
+		{"both", tokens{api: a, ui: b}, ""},
+		{"all", tokens{api: a, ui: b, inventory: c}, ""},
+		{"API only", tokens{api: a}, ""},
+		{"web login only", tokens{ui: b}, ""},
+		{"API and inventory", tokens{api: a, inventory: c}, ""},
+		{"none", tokens{}, "GANTRY_TOKEN (API), GANTRY_UI_TOKEN (web login), GANTRY_OIDC_ISSUER"},
+		{"inventory only: nothing manages the host", tokens{inventory: c}, "set GANTRY_TOKEN (API)"},
+		{"the same", tokens{api: a, ui: a}, "GANTRY_TOKEN and GANTRY_UI_TOKEN are the same"},
+		{"inventory like API", tokens{api: a, ui: b, inventory: a}, "GANTRY_TOKEN and GANTRY_INVENTORY_TOKEN are the same"},
+		{"inventory like web login", tokens{api: a, ui: b, inventory: b}, "GANTRY_UI_TOKEN and GANTRY_INVENTORY_TOKEN are the same"},
+		{"weak API token", tokens{api: "change-me", ui: b}, "GANTRY_TOKEN is too short"},
+		{"weak web login token", tokens{api: a, ui: "change-me"}, "GANTRY_UI_TOKEN is too short"},
+		{"weak inventory token", tokens{api: a, inventory: "change-me"}, "GANTRY_INVENTORY_TOKEN is too short"},
 	}
 	for _, tt := range tests {
-		t.Setenv("GANTRY_TOKEN", tt.api)
-		t.Setenv("GANTRY_TOKEN_FILE", "")
-		t.Setenv("GANTRY_UI_TOKEN", tt.ui)
-		t.Setenv("GANTRY_UI_TOKEN_FILE", "")
-		api, ui, _, err := loadTokens(false)
+		setTokens(t, tt.tokens)
+		got, _, err := loadTokens(false)
 		if tt.err == "" {
-			if err != nil || api != tt.api || ui != tt.ui {
-				t.Errorf("%s: loadTokens = %q, %q, %v", tt.name, api, ui, err)
+			if err != nil || got != tt.tokens {
+				t.Errorf("%s: loadTokens = %+v, %v", tt.name, got, err)
 			}
 			continue
 		}
 		if err == nil || !strings.Contains(err.Error(), tt.err) {
 			t.Errorf("%s: err = %v, want %q", tt.name, err, tt.err)
 		}
-		if err != nil && strings.Contains(err.Error(), a) {
-			t.Errorf("%s: the error contains a token", tt.name)
+		if got != (tokens{}) {
+			t.Errorf("%s: tokens returned with an error", tt.name)
+		}
+		for _, token := range []string{a, b, c, "change-me"} {
+			if err != nil && strings.Contains(err.Error(), token) {
+				t.Errorf("%s: the error contains a token", tt.name)
+			}
 		}
 	}
 }
 
-// With single sign-on, neither token is needed.
-func TestLoadTokensWithSSO(t *testing.T) {
-	for _, name := range []string{"GANTRY_TOKEN", "GANTRY_TOKEN_FILE", "GANTRY_UI_TOKEN", "GANTRY_UI_TOKEN_FILE"} {
-		t.Setenv(name, "")
+// Like the other tokens, the inventory token can come from a file, also one
+// that is the same as another token.
+func TestLoadInventoryTokenFromFile(t *testing.T) {
+	const a, c = "9c1f2a7e4b80d36512ef0a8c7d94b6e3", "d2806f4b1e9357ac08e5b7f3610c9d4a"
+	file := filepath.Join(t.TempDir(), "inventory-token")
+	os.WriteFile(file, []byte(c+"\n"), 0o600)
+	setTokens(t, tokens{api: a})
+	t.Setenv("GANTRY_INVENTORY_TOKEN_FILE", file)
+	got, warnings, err := loadTokens(false)
+	if err != nil || got.inventory != c || len(warnings) != 0 {
+		t.Errorf("loadTokens = %+v, %v, %v", got, warnings, err)
 	}
-	if api, ui, _, err := loadTokens(true); err != nil || api != "" || ui != "" {
-		t.Errorf("loadTokens = %q, %q, %v", api, ui, err)
+	os.Chmod(file, 0o644)
+	if _, warnings, _ := loadTokens(false); len(warnings) != 1 || !strings.Contains(warnings[0], "GANTRY_INVENTORY_TOKEN_FILE") {
+		t.Errorf("warnings = %v, want one about GANTRY_INVENTORY_TOKEN_FILE", warnings)
+	}
+	os.WriteFile(file, []byte(a), 0o600)
+	if _, _, err := loadTokens(false); err == nil || !strings.Contains(err.Error(), "are the same") {
+		t.Errorf("same token from a file: err = %v", err)
+	}
+	t.Setenv("GANTRY_INVENTORY_TOKEN", c)
+	if _, _, err := loadTokens(false); err == nil || !strings.Contains(err.Error(), "not both") {
+		t.Errorf("token and file: err = %v", err)
+	}
+}
+
+// With single sign-on, no token is needed.
+func TestLoadTokensWithSSO(t *testing.T) {
+	setTokens(t, tokens{})
+	if got, _, err := loadTokens(true); err != nil || got != (tokens{}) {
+		t.Errorf("loadTokens = %+v, %v", got, err)
 	}
 }
 

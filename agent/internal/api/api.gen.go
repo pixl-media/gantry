@@ -168,6 +168,144 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for InventoryContainerHealth.
+const (
+	InventoryContainerHealthHealthy   InventoryContainerHealth = "healthy"
+	InventoryContainerHealthNone      InventoryContainerHealth = "none"
+	InventoryContainerHealthStarting  InventoryContainerHealth = "starting"
+	InventoryContainerHealthUnhealthy InventoryContainerHealth = "unhealthy"
+)
+
+// Valid indicates whether the value is a known member of the InventoryContainerHealth enum.
+func (e InventoryContainerHealth) Valid() bool {
+	switch e {
+	case InventoryContainerHealthHealthy:
+		return true
+	case InventoryContainerHealthNone:
+		return true
+	case InventoryContainerHealthStarting:
+		return true
+	case InventoryContainerHealthUnhealthy:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InventoryContainerState.
+const (
+	InventoryContainerStateCreated    InventoryContainerState = "created"
+	InventoryContainerStateDead       InventoryContainerState = "dead"
+	InventoryContainerStateExited     InventoryContainerState = "exited"
+	InventoryContainerStatePaused     InventoryContainerState = "paused"
+	InventoryContainerStateRemoving   InventoryContainerState = "removing"
+	InventoryContainerStateRestarting InventoryContainerState = "restarting"
+	InventoryContainerStateRunning    InventoryContainerState = "running"
+	InventoryContainerStateUnknown    InventoryContainerState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the InventoryContainerState enum.
+func (e InventoryContainerState) Valid() bool {
+	switch e {
+	case InventoryContainerStateCreated:
+		return true
+	case InventoryContainerStateDead:
+		return true
+	case InventoryContainerStateExited:
+		return true
+	case InventoryContainerStatePaused:
+		return true
+	case InventoryContainerStateRemoving:
+		return true
+	case InventoryContainerStateRestarting:
+		return true
+	case InventoryContainerStateRunning:
+		return true
+	case InventoryContainerStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InventoryManagement.
+const (
+	InventoryManagementExternal InventoryManagement = "external"
+	InventoryManagementManaged  InventoryManagement = "managed"
+	InventoryManagementUnknown  InventoryManagement = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the InventoryManagement enum.
+func (e InventoryManagement) Valid() bool {
+	switch e {
+	case InventoryManagementExternal:
+		return true
+	case InventoryManagementManaged:
+		return true
+	case InventoryManagementUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InventoryProblemCode.
+const (
+	InventoryProblemCodeContainerWithoutService InventoryProblemCode = "container_without_service"
+	InventoryProblemCodeContainersUnknown       InventoryProblemCode = "containers_unknown"
+	InventoryProblemCodeDockerUnavailable       InventoryProblemCode = "docker_unavailable"
+	InventoryProblemCodeHostIdUnknown           InventoryProblemCode = "host_id_unknown"
+	InventoryProblemCodeInvalidProjectName      InventoryProblemCode = "invalid_project_name"
+	InventoryProblemCodeServicesUnknown         InventoryProblemCode = "services_unknown"
+	InventoryProblemCodeStackUnreadable         InventoryProblemCode = "stack_unreadable"
+	InventoryProblemCodeStacksDirUnavailable    InventoryProblemCode = "stacks_dir_unavailable"
+)
+
+// Valid indicates whether the value is a known member of the InventoryProblemCode enum.
+func (e InventoryProblemCode) Valid() bool {
+	switch e {
+	case InventoryProblemCodeContainerWithoutService:
+		return true
+	case InventoryProblemCodeContainersUnknown:
+		return true
+	case InventoryProblemCodeDockerUnavailable:
+		return true
+	case InventoryProblemCodeHostIdUnknown:
+		return true
+	case InventoryProblemCodeInvalidProjectName:
+		return true
+	case InventoryProblemCodeServicesUnknown:
+		return true
+	case InventoryProblemCodeStackUnreadable:
+		return true
+	case InventoryProblemCodeStacksDirUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InventoryScanStatus.
+const (
+	InventoryScanStatusComplete          InventoryScanStatus = "complete"
+	InventoryScanStatusDockerUnavailable InventoryScanStatus = "docker_unavailable"
+	InventoryScanStatusIncomplete        InventoryScanStatus = "incomplete"
+)
+
+// Valid indicates whether the value is a known member of the InventoryScanStatus enum.
+func (e InventoryScanStatus) Valid() bool {
+	switch e {
+	case InventoryScanStatusComplete:
+		return true
+	case InventoryScanStatusDockerUnavailable:
+		return true
+	case InventoryScanStatusIncomplete:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogLineStream.
 const (
 	LogLineStreamStderr LogLineStream = "stderr"
@@ -542,6 +680,152 @@ type FileVersion struct {
 type Health struct {
 	// Status Example: ok
 	Status string `json:"status"`
+}
+
+// Inventory defines model for Inventory.
+type Inventory struct {
+	// AgentVersion Example: 0.3.0
+	AgentVersion string `json:"agentVersion"`
+
+	// DockerAvailable Docker answered. False only with `scan.status` `docker_unavailable`.
+	DockerAvailable bool `json:"dockerAvailable"`
+
+	// Host The Docker host. Fields Docker didn't tell are left out.
+	Host InventoryHost `json:"host"`
+	Scan InventoryScan `json:"scan"`
+
+	// SchemaVersion The version of this contract, currently 1.
+	//
+	// Example: 1
+	SchemaVersion int `json:"schemaVersion"`
+
+	// Stacks The Compose projects, sorted by name.
+	Stacks []InventoryStack `json:"stacks"`
+}
+
+// InventoryContainer defines model for InventoryContainer.
+type InventoryContainer struct {
+	// Health The result of the image's or service's health check; `none` without one.
+	Health InventoryContainerHealth `json:"health"`
+
+	// Id The full container ID (64 hex digits).
+	//
+	// Example: 1f7c3e9a5b0d864272e8f1c6d9a3b50e4c7f2a8d6b19e035c8f4a7d2b6e1903c
+	Id string `json:"id"`
+
+	// Image The image as Docker lists it; its ID if it has no tag any more.
+	//
+	// Example: nginx:1.29
+	Image string `json:"image"`
+
+	// Name Example: shop-web-1
+	Name string `json:"name"`
+
+	// State Docker's container state; `unknown` if it is none of the others.
+	State InventoryContainerState `json:"state"`
+}
+
+// InventoryContainerHealth The result of the image's or service's health check; `none` without one.
+type InventoryContainerHealth string
+
+// InventoryContainerState Docker's container state; `unknown` if it is none of the others.
+type InventoryContainerState string
+
+// InventoryHost The Docker host. Fields Docker didn't tell are left out.
+type InventoryHost struct {
+	// Id Docker's engine ID.
+	//
+	// Example: 5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68
+	Id *string `json:"id,omitempty"`
+
+	// Name Example: docker-host-1
+	Name *string `json:"name,omitempty"`
+}
+
+// InventoryManagement `managed`: gantry manages the stack; it lives in `GANTRY_STACKS_DIR`.
+// `external`: a Compose project from elsewhere, which gantry only shows.
+// `unknown`: can't be told, because the agent couldn't look there.
+type InventoryManagement string
+
+// InventoryProblem defines model for InventoryProblem.
+type InventoryProblem struct {
+	// Code `docker_unavailable`: Docker doesn't answer.
+	// `containers_unknown`: Docker answers, but didn't list its containers.
+	// `host_id_unknown`: Docker didn't tell its engine ID.
+	// `stacks_dir_unavailable`: `GANTRY_STACKS_DIR` doesn't exist or can't be read, so managed stacks are unknown.
+	// `stack_unreadable`: the agent can't look into a directory there.
+	// `services_unknown`: Compose can't read the stack's files; only services with containers are listed.
+	// `invalid_project_name`: a container's Compose project has no valid name; it isn't listed.
+	// `container_without_service`: a container of the stack names no service; it isn't listed.
+	Code InventoryProblemCode `json:"code"`
+
+	// Stack The stack's name, if the problem is about one.
+	//
+	// Example: shop
+	Stack *string `json:"stack,omitempty"`
+}
+
+// InventoryProblemCode `docker_unavailable`: Docker doesn't answer.
+// `containers_unknown`: Docker answers, but didn't list its containers.
+// `host_id_unknown`: Docker didn't tell its engine ID.
+// `stacks_dir_unavailable`: `GANTRY_STACKS_DIR` doesn't exist or can't be read, so managed stacks are unknown.
+// `stack_unreadable`: the agent can't look into a directory there.
+// `services_unknown`: Compose can't read the stack's files; only services with containers are listed.
+// `invalid_project_name`: a container's Compose project has no valid name; it isn't listed.
+// `container_without_service`: a container of the stack names no service; it isn't listed.
+type InventoryProblemCode string
+
+// InventoryScan defines model for InventoryScan.
+type InventoryScan struct {
+	// Problems What couldn't be read; empty exactly if `status` is `complete`.
+	Problems []InventoryProblem `json:"problems"`
+
+	// StartedAt When reading began; later changes may be missing.
+	StartedAt time.Time `json:"startedAt"`
+
+	// Status `complete`: everything was read; a missing entry doesn't exist.
+	// `incomplete`: something couldn't be read.
+	// `docker_unavailable`: Docker couldn't be asked.
+	Status InventoryScanStatus `json:"status"`
+}
+
+// InventoryScanStatus `complete`: everything was read; a missing entry doesn't exist.
+// `incomplete`: something couldn't be read.
+// `docker_unavailable`: Docker couldn't be asked.
+type InventoryScanStatus string
+
+// InventoryService defines model for InventoryService.
+type InventoryService struct {
+	// Containers Sorted by name. Empty if the service has none; also without
+	// Docker's answer (`scan.status`).
+	Containers []InventoryContainer `json:"containers"`
+
+	// Name The Compose service name, which identifies the service in its stack.
+	//
+	// Example: web
+	Name string `json:"name"`
+}
+
+// InventoryStack defines model for InventoryStack.
+type InventoryStack struct {
+	// Management `managed`: gantry manages the stack; it lives in `GANTRY_STACKS_DIR`.
+	// `external`: a Compose project from elsewhere, which gantry only shows.
+	// `unknown`: can't be told, because the agent couldn't look there.
+	Management InventoryManagement `json:"management"`
+
+	// Name The Compose project name, which identifies the stack on its host.
+	//
+	// Example: shop
+	Name string `json:"name"`
+
+	// Services Sorted by name.
+	Services []InventoryService `json:"services"`
+
+	// Status `running`: every service has a running container.
+	// `partial`: some services have a running container.
+	// `stopped`: no service has a running container.
+	// `unknown`: Docker is unreachable.
+	Status StackStatus `json:"status"`
 }
 
 // LogLine One log line, the `data` of a `log` event.
@@ -983,6 +1267,9 @@ type ServerInterface interface {
 	// GetInfo Agent and host
 	// (GET /api/v1/info)
 	GetInfo(w http.ResponseWriter, r *http.Request)
+	// GetInventory Inventory for external clients
+	// (GET /api/v1/inventory)
+	GetInventory(w http.ResponseWriter, r *http.Request)
 	// ListOperations List recent operations
 	// (GET /api/v1/operations)
 	ListOperations(w http.ResponseWriter, r *http.Request, params ListOperationsParams)
@@ -1088,6 +1375,20 @@ func (siw *ServerInterfaceWrapper) GetInfo(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetInfo(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInventory operation middleware
+func (siw *ServerInterfaceWrapper) GetInventory(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInventory(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1920,6 +2221,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz", wrapper.GetHealth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/version", wrapper.GetVersion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/info", wrapper.GetInfo)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/inventory", wrapper.GetInventory)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/session", wrapper.DeleteSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/session", wrapper.GetSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/session", wrapper.CreateSession)
@@ -2051,6 +2353,79 @@ func (response GetInfo401JSONResponse) VisitGetInfoResponse(w http.ResponseWrite
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryRequestObject struct {
+}
+
+type GetInventoryResponseObject interface {
+	VisitGetInventoryResponse(w http.ResponseWriter) error
+}
+
+type GetInventory200JSONResponse Inventory
+
+func (response GetInventory200JSONResponse) VisitGetInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventory401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetInventory401JSONResponse) VisitGetInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventory403JSONResponse Error
+
+func (response GetInventory403JSONResponse) VisitGetInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventory429ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type GetInventory429JSONResponse struct {
+	Body    Error
+	Headers GetInventory429ResponseHeaders
+}
+
+func (response GetInventory429JSONResponse) VisitGetInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3635,6 +4010,9 @@ type StrictServerInterface interface {
 	// GetInfo Agent and host
 	// (GET /api/v1/info)
 	GetInfo(ctx context.Context, request GetInfoRequestObject) (GetInfoResponseObject, error)
+	// GetInventory Inventory for external clients
+	// (GET /api/v1/inventory)
+	GetInventory(ctx context.Context, request GetInventoryRequestObject) (GetInventoryResponseObject, error)
 	// ListOperations List recent operations
 	// (GET /api/v1/operations)
 	ListOperations(ctx context.Context, request ListOperationsRequestObject) (ListOperationsResponseObject, error)
@@ -3792,6 +4170,30 @@ func (sh *strictHandler) GetInfo(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetInfoResponseObject); ok {
 		if err := validResponse.VisitGetInfoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInventory operation middleware
+func (sh *strictHandler) GetInventory(w http.ResponseWriter, r *http.Request) {
+	var request GetInventoryRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetInventory(ctx, request.(GetInventoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInventory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInventoryResponseObject); ok {
+		if err := validResponse.VisitGetInventoryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

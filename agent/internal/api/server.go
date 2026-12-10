@@ -65,6 +65,9 @@ type Config struct {
 	// session at POST /api/v1/session. Empty turns the web login off. The
 	// two are never accepted in each other's place (docs/decisions.md, decision 26).
 	UIToken string
+	// InventoryToken (GANTRY_INVENTORY_TOKEN) is a bearer token that only
+	// reads the inventory, see inventoryRoutes. Empty turns it off.
+	InventoryToken string
 	// OIDC logs in through an identity provider (single sign-on); nil
 	// turns it off. Its sessions are the same as the web login token's.
 	OIDC       *oidc.Client
@@ -77,6 +80,8 @@ type Config struct {
 	Host HostService
 	// Volumes measures the stacks' volumes (GET /api/v1/volumes); optional.
 	Volumes VolumeService
+	// Inventory reads the inventory (GET /api/v1/inventory); optional.
+	Inventory InventoryReader
 	// Live tells clients which stacks changed (GET /api/v1/events); optional.
 	Live LiveService
 	// EventsPing is how often the live event stream sends a ping event;
@@ -104,6 +109,7 @@ func New(cfg Config) http.Handler {
 	auth := &authenticator{
 		apiToken:       cfg.Token,
 		uiToken:        cfg.UIToken,
+		inventoryToken: cfg.InventoryToken,
 		sso:            cfg.OIDC,
 		sessions:       session.NewStore(0),
 		limiter:        session.NewLimiter(maxFailedAttempts, time.Minute),

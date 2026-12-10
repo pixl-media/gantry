@@ -23,6 +23,7 @@ import (
 	"github.com/pixl-media/gantry/agent/internal/api"
 	"github.com/pixl-media/gantry/agent/internal/compose"
 	"github.com/pixl-media/gantry/agent/internal/docker"
+	"github.com/pixl-media/gantry/agent/internal/inventory"
 	"github.com/pixl-media/gantry/agent/internal/live"
 	"github.com/pixl-media/gantry/agent/internal/logs"
 	"github.com/pixl-media/gantry/agent/internal/oidc"
@@ -80,42 +81,60 @@ func repeats(s string, n int) bool {
 	return true
 }
 
-// loadTokens returns the API token (GANTRY_TOKEN, bearer only) and the web
-// login token (GANTRY_UI_TOKEN, login only), and warnings. Each is optional,
-// which turns its way in off, but at least one way in is needed: one of
-// them, or single sign-on (sso). Both are checked, and they must differ:
-// the point of two is replacing one without the other (docs/decisions.md,
-// decision 26).
-func loadTokens(sso bool) (apiToken, uiToken string, warnings []string, err error) {
-	apiToken, warning, err := loadSecret("GANTRY_TOKEN")
-	if err != nil {
-		return "", "", nil, err
+// tokens are the agent's tokens; an empty one turns its way in off.
+type tokens struct {
+	api       string // GANTRY_TOKEN, bearer only
+	ui        string // GANTRY_UI_TOKEN, web login only
+	inventory string // GANTRY_INVENTORY_TOKEN, reading the inventory only
+}
+
+// loadTokens returns the agent's tokens, and warnings. Each is optional, but
+// at least one way to manage the host is needed: the API token, the web
+// login token, or single sign-on (sso). The inventory token isn't one: it
+// only reads. All are checked, and they must differ: the point of several is
+// replacing one without the others, and that the inventory token can do less
+// (docs/decisions.md, decisions 26 and 31).
+func loadTokens(sso bool) (t tokens, warnings []string, err error) {
+	warn := func(warning string) {
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
 	}
-	if warning != "" {
-		warnings = append(warnings, warning)
+	var warning string
+	if t.api, warning, err = loadSecret("GANTRY_TOKEN"); err != nil {
+		return tokens{}, nil, err
 	}
-	uiToken, warning, err = loadSecret("GANTRY_UI_TOKEN")
-	if err != nil {
-		return "", "", nil, err
+	warn(warning)
+	if t.ui, warning, err = loadSecret("GANTRY_UI_TOKEN"); err != nil {
+		return tokens{}, nil, err
 	}
-	if warning != "" {
-		warnings = append(warnings, warning)
+	warn(warning)
+	if t.inventory, warning, err = loadSecret("GANTRY_INVENTORY_TOKEN"); err != nil {
+		return tokens{}, nil, err
 	}
-	if apiToken == "" && uiToken == "" && !sso {
-		return "", "", nil, fmt.Errorf("set GANTRY_TOKEN (API), GANTRY_UI_TOKEN (web login), GANTRY_OIDC_ISSUER and the rest of single sign-on, or several; %s", tokenAdvice)
+	warn(warning)
+
+	if t.api == "" && t.ui == "" && !sso {
+		return tokens{}, nil, fmt.Errorf("set GANTRY_TOKEN (API), GANTRY_UI_TOKEN (web login), GANTRY_OIDC_ISSUER and the rest of single sign-on, or several; %s", tokenAdvice)
 	}
-	for name, token := range map[string]string{"GANTRY_TOKEN": apiToken, "GANTRY_UI_TOKEN": uiToken} {
-		if token == "" {
+	usedBy := map[string]string{} // token → its variable
+	for _, v := range []struct{ name, token string }{
+		{"GANTRY_TOKEN", t.api},
+		{"GANTRY_UI_TOKEN", t.ui},
+		{"GANTRY_INVENTORY_TOKEN", t.inventory},
+	} {
+		if v.token == "" {
 			continue
 		}
-		if err := checkToken(name, token); err != nil {
-			return "", "", nil, err
+		if err := checkToken(v.name, v.token); err != nil {
+			return tokens{}, nil, err
 		}
+		if other, taken := usedBy[v.token]; taken {
+			return tokens{}, nil, fmt.Errorf("%s and %s are the same; generate a separate one for each", other, v.name)
+		}
+		usedBy[v.token] = v.name
 	}
-	if apiToken != "" && apiToken == uiToken {
-		return "", "", nil, errors.New("GANTRY_TOKEN and GANTRY_UI_TOKEN are the same; generate a separate one for each")
-	}
-	return apiToken, uiToken, warnings, nil
+	return t, warnings, nil
 }
 
 // loadSecret returns the secret from the variable name, or from the file
@@ -327,7 +346,7 @@ func main() {
 		logger.Error(err.Error())
 		os.Exit(1)
 	}
-	apiToken, uiToken, tokenWarnings, err := loadTokens(ssoConfig != nil)
+	tokens, tokenWarnings, err := loadTokens(ssoConfig != nil)
 	if err != nil {
 		logger.Error(err.Error())
 		os.Exit(1)
@@ -335,11 +354,14 @@ func main() {
 	for _, w := range append(warnings, tokenWarnings...) {
 		logger.Warn(w)
 	}
-	if apiToken == "" {
+	if tokens.api == "" {
 		logger.Info("API tokens are off: GANTRY_TOKEN is not set")
 	}
-	if uiToken == "" {
+	if tokens.ui == "" {
 		logger.Info("web login with a token is off: GANTRY_UI_TOKEN is not set")
+	}
+	if tokens.inventory != "" {
+		logger.Info("the inventory token is on: GANTRY_INVENTORY_TOKEN reads GET /api/v1/inventory")
 	}
 	var sso *oidc.Client
 	if ssoConfig != nil {
@@ -394,8 +416,9 @@ func main() {
 
 	addr := cfg.listen
 	srv := api.NewServer(addr, api.New(api.Config{
-		Token:             apiToken,
-		UIToken:           uiToken,
+		Token:             tokens.api,
+		UIToken:           tokens.ui,
+		InventoryToken:    tokens.inventory,
 		OIDC:              sso,
 		Version:           version,
 		Stacks:            manager,
@@ -404,6 +427,7 @@ func main() {
 		Files:             stackfiles.New(compose.CLI{}),
 		Host:              hostInfo{docker: dockerClient},
 		Volumes:           volumes.New(dockerClient),
+		Inventory:         inventory.New(manager, dockerClient),
 		Live:              hub,
 		Context:           ctx,
 		Logger:            logger,

@@ -110,6 +110,7 @@ func (c *Client) ListComposeContainers(ctx context.Context) ([]Container, error)
 
 // Info is the part of Docker's system information that gantry uses.
 type Info struct {
+	ID              string // the engine's ID
 	Name            string // the host's name
 	ServerVersion   string
 	OperatingSystem string

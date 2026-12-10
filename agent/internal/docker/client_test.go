@@ -152,14 +152,14 @@ func TestInfo(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		w.Write([]byte(`{"Name":"nas","ServerVersion":"28.3.1","OperatingSystem":"Ubuntu 24.04.1 LTS",
+		w.Write([]byte(`{"ID":"5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68","Name":"nas","ServerVersion":"28.3.1","OperatingSystem":"Ubuntu 24.04.1 LTS",
 			"Architecture":"x86_64","KernelVersion":"6.8.0-48-generic","Containers":3,"Swarm":{}}`))
 	})
 	got, err := c.Info(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Info{Name: "nas", ServerVersion: "28.3.1", OperatingSystem: "Ubuntu 24.04.1 LTS", Architecture: "x86_64", KernelVersion: "6.8.0-48-generic"}
+	want := Info{ID: "5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68", Name: "nas", ServerVersion: "28.3.1", OperatingSystem: "Ubuntu 24.04.1 LTS", Architecture: "x86_64", KernelVersion: "6.8.0-48-generic"}
 	if got != want {
 		t.Errorf("info = %+v, want %+v", got, want)
 	}

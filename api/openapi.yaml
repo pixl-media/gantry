@@ -12,6 +12,9 @@ info:
     only in its own place.
     The web UI can also log in through an identity provider (OIDC, `GET
     /api/v1/session/oidc`), which sets the same cookie.
+    A third, optional token, `GANTRY_INVENTORY_TOKEN`, is for external
+    clients that only read the inventory: it works as a bearer token for
+    `GET /api/v1/inventory` and nothing else.
     `/healthz`, `POST /api/v1/session`, `DELETE /api/v1/session` and the
     `/api/v1/session/methods` and `/api/v1/session/oidc` routes are public.
 
@@ -37,6 +40,7 @@ tags:
   - name: system
   - name: session
   - name: stacks
+  - name: inventory
   - name: operations
 
 paths:
@@ -96,6 +100,216 @@ paths:
                 $ref: "#/components/schemas/AgentInfo"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/inventory:
+    get:
+      operationId: getInventory
+      tags: [inventory]
+      summary: Inventory for external clients
+      description: |
+        The Docker host, its Compose projects, their services and containers,
+        for external clients that keep an inventory. Read-only, and made of
+        the fields below only: no Compose files, no environment variables,
+        no labels, no paths on the host.
+
+        **Access:** besides the usual ways in, this is the only route that
+        accepts the optional `GANTRY_INVENTORY_TOKEN`. That token works
+        nowhere else.
+
+        **Version:** `schemaVersion` is the version of this contract. New
+        optional fields and new values of `scan.status`,
+        `scan.problems[].code`, `management`, `status`, `state` and `health`
+        may appear without a new version; anything else raises it. Clients
+        refuse versions they don't know, treat an unknown `scan.status` like
+        `incomplete`, and other unknown values like `unknown`.
+
+        **Complete or not:** only with `scan.status` `complete` was
+        everything read, and only then may a client take a missing entry for
+        a deleted one. An empty inventory is `complete` with no stacks. With
+        `incomplete`, something couldn't be read, and `scan.problems` says
+        what; with `docker_unavailable`, Docker couldn't be asked at all.
+        With either of them, and with any response other than 200, missing
+        entries mean nothing: keep what was known. The entries that are
+        listed are current, except that without Docker's answer no
+        containers are listed and every `status` is `unknown`.
+
+        **Parents and keys:** each level is nested in its parent.
+
+        | Object | Key | Stable |
+        |---|---|---|
+        | Host | `host.id` | Until Docker's data directory is set up anew. Cloned machines can share one. |
+        | Stack | host and `name` | While the Compose project keeps its name. |
+        | Service | stack and `name` | While the Compose file keeps the name. |
+        | Container | `id` | Until it is recreated, e.g. by an update. |
+
+        A recreated container has a new `id` in the same service, so refer
+        to the service for anything that should last. gantry has no stack
+        IDs of its own: a renamed stack is a new one, and the old one
+        disappears. If containers are left over under the old name, it stays
+        listed as `external` until they are removed.
+
+        **Not included:** containers that don't belong to a Compose project,
+        and those of `docker compose run`. External projects are known only
+        by their containers, so they are listed only while they have some.
+        The same goes for services in inactive Compose profiles.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+        - inventoryAuth: []
+      responses:
+        "200":
+          description: |
+            The inventory, also if it is incomplete or Docker is
+            unavailable; `scan.status` tells.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Inventory"
+              examples:
+                complete:
+                  summary: Complete
+                  value:
+                    schemaVersion: 1
+                    agentVersion: 0.3.0
+                    dockerAvailable: true
+                    scan:
+                      status: complete
+                      startedAt: "2026-01-15T08:30:00Z"
+                      problems: []
+                    host:
+                      id: 5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68
+                      name: docker-host-1
+                    stacks:
+                      - name: monitoring
+                        management: external
+                        status: partial
+                        services:
+                          - name: collector
+                            containers:
+                              - id: 3b9e0c5a7d1f48263e9b7c0d5a1f8e42b6d3907c4e8a1f5b2d7c9e03a6f4b815
+                                name: monitoring-collector-1
+                                image: registry.example.com/collector:2.4
+                                state: exited
+                                health: none
+                          - name: dashboard
+                            containers:
+                              - id: 8d2f6b1c9e3a70548b1d4f7e2c6a9035f8b0d2e4c7a1963b5e8d0f2a4c7b9e16
+                                name: monitoring-dashboard-1
+                                image: registry.example.com/dashboard:1.8
+                                state: running
+                                health: none
+                      - name: shop
+                        management: managed
+                        status: running
+                        services:
+                          - name: db
+                            containers:
+                              - id: c4a81e6f0b7d392518e6c3f9a2d70b4e5f1c8a6d9037b2e4f8c1a5d60e93b7f2
+                                name: shop-db-1
+                                image: postgres:17
+                                state: running
+                                health: healthy
+                          - name: web
+                            containers:
+                              - id: 1f7c3e9a5b0d864272e8f1c6d9a3b50e4c7f2a8d6b19e035c8f4a7d2b6e1903c
+                                name: shop-web-1
+                                image: nginx:1.29
+                                state: running
+                                health: none
+                              - id: 6e0b4d8f2a7c195360c9e3f7b1d8a24e5f0c6b9d3a817e42c5f9b0d6e8a3714d
+                                name: shop-web-2
+                                image: nginx:1.29
+                                state: running
+                                health: none
+                      - name: wiki
+                        management: managed
+                        status: stopped
+                        services:
+                          - name: app
+                            containers: []
+                empty:
+                  summary: Complete, and empty
+                  value:
+                    schemaVersion: 1
+                    agentVersion: 0.3.0
+                    dockerAvailable: true
+                    scan:
+                      status: complete
+                      startedAt: "2026-01-15T08:30:00Z"
+                      problems: []
+                    host:
+                      id: 5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68
+                      name: docker-host-1
+                    stacks: []
+                incomplete:
+                  summary: Incomplete (a stack's services aren't all known)
+                  value:
+                    schemaVersion: 1
+                    agentVersion: 0.3.0
+                    dockerAvailable: true
+                    scan:
+                      status: incomplete
+                      startedAt: "2026-01-15T08:30:00Z"
+                      problems:
+                        - code: services_unknown
+                          stack: shop
+                    host:
+                      id: 5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68
+                      name: docker-host-1
+                    stacks:
+                      - name: shop
+                        management: managed
+                        status: running
+                        services:
+                          - name: web
+                            containers:
+                              - id: 1f7c3e9a5b0d864272e8f1c6d9a3b50e4c7f2a8d6b19e035c8f4a7d2b6e1903c
+                                name: shop-web-1
+                                image: nginx:1.29
+                                state: running
+                                health: none
+                dockerUnavailable:
+                  summary: Docker unavailable
+                  value:
+                    schemaVersion: 1
+                    agentVersion: 0.3.0
+                    dockerAvailable: false
+                    scan:
+                      status: docker_unavailable
+                      startedAt: "2026-01-15T08:30:00Z"
+                      problems:
+                        - code: docker_unavailable
+                    host: {}
+                    stacks:
+                      - name: shop
+                        management: managed
+                        status: unknown
+                        services:
+                          - name: db
+                            containers: []
+                          - name: web
+                            containers: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`https_required`: sent over plain HTTP from an internet address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: |
+            `too_many_attempts`: too many wrong tokens from this client; wait
+            `Retry-After` seconds.
+          headers:
+            Retry-After:
+              description: Seconds until the next attempt is allowed.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /api/v1/session:
     get:
@@ -1070,6 +1284,13 @@ components:
         Without one, bearer authentication is off. Wrong tokens count against the same limit
         as failed logins: after 10 within a minute, a client gets
         `429 too_many_attempts` with `Retry-After`, even with the right token.
+    inventoryAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        The agent's `GANTRY_INVENTORY_TOKEN`, only for `GET
+        /api/v1/inventory`; anywhere else it is a wrong token. Without one,
+        this way in is closed.
     cookieAuth:
       type: apiKey
       in: cookie
@@ -1287,6 +1508,161 @@ components:
           type: string
           description: The version of `docker compose`, as the agent runs it.
           example: 2.39.1
+
+    Inventory:
+      type: object
+      required: [schemaVersion, agentVersion, dockerAvailable, scan, host, stacks]
+      properties:
+        schemaVersion:
+          type: integer
+          description: The version of this contract, currently 1.
+          example: 1
+        agentVersion:
+          type: string
+          example: 0.3.0
+        dockerAvailable:
+          type: boolean
+          description: Docker answered. False only with `scan.status` `docker_unavailable`.
+        scan:
+          $ref: "#/components/schemas/InventoryScan"
+        host:
+          $ref: "#/components/schemas/InventoryHost"
+        stacks:
+          type: array
+          description: The Compose projects, sorted by name.
+          items:
+            $ref: "#/components/schemas/InventoryStack"
+
+    InventoryScan:
+      type: object
+      required: [status, startedAt, problems]
+      properties:
+        status:
+          $ref: "#/components/schemas/InventoryScanStatus"
+        startedAt:
+          type: string
+          format: date-time
+          description: When reading began; later changes may be missing.
+        problems:
+          type: array
+          description: What couldn't be read; empty exactly if `status` is `complete`.
+          items:
+            $ref: "#/components/schemas/InventoryProblem"
+
+    InventoryScanStatus:
+      type: string
+      description: |
+        `complete`: everything was read; a missing entry doesn't exist.
+        `incomplete`: something couldn't be read.
+        `docker_unavailable`: Docker couldn't be asked.
+      enum: [complete, incomplete, docker_unavailable]
+
+    InventoryProblem:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: |
+            `docker_unavailable`: Docker doesn't answer.
+            `containers_unknown`: Docker answers, but didn't list its containers.
+            `host_id_unknown`: Docker didn't tell its engine ID.
+            `stacks_dir_unavailable`: `GANTRY_STACKS_DIR` doesn't exist or can't be read, so managed stacks are unknown.
+            `stack_unreadable`: the agent can't look into a directory there.
+            `services_unknown`: Compose can't read the stack's files; only services with containers are listed.
+            `invalid_project_name`: a container's Compose project has no valid name; it isn't listed.
+            `container_without_service`: a container of the stack names no service; it isn't listed.
+          enum:
+            - docker_unavailable
+            - containers_unknown
+            - host_id_unknown
+            - stacks_dir_unavailable
+            - stack_unreadable
+            - services_unknown
+            - invalid_project_name
+            - container_without_service
+        stack:
+          type: string
+          description: The stack's name, if the problem is about one.
+          example: shop
+
+    InventoryHost:
+      type: object
+      description: The Docker host. Fields Docker didn't tell are left out.
+      properties:
+        id:
+          type: string
+          description: Docker's engine ID.
+          example: 5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68
+        name:
+          type: string
+          example: docker-host-1
+
+    InventoryStack:
+      type: object
+      required: [name, management, status, services]
+      properties:
+        name:
+          type: string
+          description: The Compose project name, which identifies the stack on its host.
+          example: shop
+        management:
+          $ref: "#/components/schemas/InventoryManagement"
+        status:
+          $ref: "#/components/schemas/StackStatus"
+        services:
+          type: array
+          description: Sorted by name.
+          items:
+            $ref: "#/components/schemas/InventoryService"
+
+    InventoryManagement:
+      type: string
+      description: |
+        `managed`: gantry manages the stack; it lives in `GANTRY_STACKS_DIR`.
+        `external`: a Compose project from elsewhere, which gantry only shows.
+        `unknown`: can't be told, because the agent couldn't look there.
+      enum: [managed, external, unknown]
+
+    InventoryService:
+      type: object
+      required: [name, containers]
+      properties:
+        name:
+          type: string
+          description: The Compose service name, which identifies the service in its stack.
+          example: web
+        containers:
+          type: array
+          description: |
+            Sorted by name. Empty if the service has none; also without
+            Docker's answer (`scan.status`).
+          items:
+            $ref: "#/components/schemas/InventoryContainer"
+
+    InventoryContainer:
+      type: object
+      required: [id, name, image, state, health]
+      properties:
+        id:
+          type: string
+          description: The full container ID (64 hex digits).
+          example: 1f7c3e9a5b0d864272e8f1c6d9a3b50e4c7f2a8d6b19e035c8f4a7d2b6e1903c
+        name:
+          type: string
+          example: shop-web-1
+        image:
+          type: string
+          description: The image as Docker lists it; its ID if it has no tag any more.
+          example: nginx:1.29
+        state:
+          type: string
+          description: Docker's container state; `unknown` if it is none of the others.
+          enum: [created, running, paused, restarting, removing, exited, dead, unknown]
+        health:
+          type: string
+          description: The result of the image's or service's health check; `none` without one.
+          enum: [healthy, unhealthy, starting, none]
 
     StackStatus:
       type: string
