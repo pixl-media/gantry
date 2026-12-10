@@ -2,6 +2,24 @@
 
 Every entry is a merged pull request.
 
+## [0.3.0](https://github.com/pixl-media/gantry/releases/tag/v0.3.0) (2026-12-10)
+
+### Features
+
+- Inventory API for external clients, with a token of its own ([#53](https://github.com/pixl-media/gantry/pull/53))
+
+### Fixes
+
+- Build the agent with the newest Go patch release ([#56](https://github.com/pixl-media/gantry/pull/56))
+
+### Maintenance
+
+- Update all dependencies, fix security alerts (go-jose, cross-spawn, minimatch) ([#54](https://github.com/pixl-media/gantry/pull/54))
+
+### Dependencies
+
+- Bump typescript-eslint from 8.74.0 to 8.75.0 in /web in the web-dependencies group across 1 directory ([#55](https://github.com/pixl-media/gantry/pull/55))
+
 ## [0.2.1](https://github.com/pixl-media/gantry/releases/tag/v0.2.1) (2026-11-21)
 
 ### Features
