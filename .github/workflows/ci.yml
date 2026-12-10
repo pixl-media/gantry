@@ -5,6 +5,9 @@ name: CI
 # publishes :X.Y.Z, :X.Y and :latest, for gantry-agent and gantry-web.
 # Actions are pinned by commit and base images by digest; Dependabot keeps
 # both current.
+# Go is the newest patch release of its minor version, for its security
+# fixes: go.mod only names the oldest Go that works. The release binaries and
+# packages are built with it; the agent image has its own (agent/Dockerfile).
 on:
   push:
     branches: [main]
@@ -28,7 +31,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: agent/go.mod
+          go-version: "1.27"
+          check-latest: true
           cache-dependency-path: agent/go.sum
       - name: gofmt
         run: |
@@ -51,7 +55,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: agent/go.mod
+          go-version: "1.27"
+          check-latest: true
           cache-dependency-path: agent/go.sum
       - run: docker version && docker compose version
       - run: go test -tags integration -race -count=1 ./...
@@ -92,7 +97,8 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: agent/go.mod
+          go-version: "1.27"
+          check-latest: true
           cache-dependency-path: agent/go.sum
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -451,7 +457,8 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: agent/go.mod
+          go-version: "1.27"
+          check-latest: true
           cache-dependency-path: agent/go.sum
       - name: Release notes
         run: npx --yes git-cliff@2.13.1 --latest --strip all > "$RUNNER_TEMP/notes.md"
