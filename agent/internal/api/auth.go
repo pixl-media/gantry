@@ -32,11 +32,22 @@ var publicRoutes = map[string]bool{
 	"GET /api/v1/session/oidc/callback": true,
 }
 
+// inventoryRoutes also accept the inventory token, as "METHOD /path". It
+// works nowhere else, so new routes are closed to it by default. Only routes
+// that read, and only what an inventory needs: the token is meant for
+// clients that must not be able to do anything else (docs/decisions.md,
+// decision 31).
+var inventoryRoutes = map[string]bool{
+	"GET /api/v1/inventory":  true,
+	"HEAD /api/v1/inventory": true,
+}
+
 type authMethod string
 
 const (
-	authToken  authMethod = "token"  // Authorization: Bearer <token>
-	authCookie authMethod = "cookie" // session cookie from the web UI
+	authToken     authMethod = "token"     // Authorization: Bearer <GANTRY_TOKEN>
+	authCookie    authMethod = "cookie"    // session cookie from the web UI
+	authInventory authMethod = "inventory" // Authorization: Bearer <GANTRY_INVENTORY_TOKEN>, on inventoryRoutes
 )
 
 type authInfo struct {
@@ -50,9 +61,11 @@ type authKey struct{}
 
 type authenticator struct {
 	// apiToken is accepted only as "Authorization: Bearer", uiToken only by
-	// the login (docs/decisions.md, decision 26). Either may be empty: that way is off.
-	apiToken string
-	uiToken  string
+	// the login (docs/decisions.md, decision 26), inventoryToken only as
+	// bearer on inventoryRoutes (decision 31). Each may be empty: that way is off.
+	apiToken       string
+	uiToken        string
+	inventoryToken string
 	// sso logs in through an identity provider (docs/decisions.md,
 	// decision 30); nil means off.
 	sso      *oidc.Client
@@ -100,6 +113,11 @@ func (a *authenticator) validAPIToken(got string) bool { return tokenMatches(a.a
 // validUIToken reports whether got is the web login token.
 func (a *authenticator) validUIToken(got string) bool { return tokenMatches(a.uiToken, got) }
 
+// validInventoryToken reports whether got is the inventory token.
+func (a *authenticator) validInventoryToken(got string) bool {
+	return tokenMatches(a.inventoryToken, got)
+}
+
 // tokenMatches compares got with want in constant time. It compares SHA-256
 // digests, so the time doesn't depend on the lengths either. An empty want
 // matches nothing.
@@ -131,12 +149,22 @@ func bearerToken(r *http.Request) (string, bool) {
 
 // authenticate checks the bearer token, or else the session cookie. A wrong
 // bearer token doesn't fall back to the cookie, and counts as a failed
-// attempt: guessing the token over the API is limited like logins. Only the
-// API token works here; the web login token gets a session at the login.
+// attempt: guessing the token over the API is limited like logins. Besides
+// the API token, inventoryRoutes accept the inventory token; anywhere else
+// that is a wrong token. The web login token gets a session at the login.
 func (a *authenticator) authenticate(r *http.Request) (authInfo, error) {
 	if got, ok := bearerToken(r); ok {
-		correct := a.validAPIToken(got)
 		client := a.limitKey(r)
+		if inventoryRoutes[r.Method+" "+r.URL.Path] && a.validInventoryToken(got) {
+			// Blocked clients wait, as with any token, but success must not
+			// clear their failed attempts: whoever has this token could
+			// otherwise go on guessing the API token without a limit.
+			if blocked, wait := a.limiter.Blocked(client); blocked {
+				return authInfo{}, errTooManyAttempts{wait}
+			}
+			return authInfo{method: authInventory}, nil
+		}
+		correct := a.validAPIToken(got)
 		if ok, wait := a.limiter.Attempt(client, correct); !ok {
 			return authInfo{}, errTooManyAttempts{wait}
 		}

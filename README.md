@@ -130,7 +130,8 @@ list get in (see [Single sign-on](#single-sign-on-oidc)).
 Routes under `/api/` require authentication: `Authorization: Bearer
 <GANTRY_TOKEN>` for API clients, or the session cookie for the web UI (from a
 login with `GANTRY_UI_TOKEN` or single sign-on). Each token works only in its
-own place. With
+own place. Clients that only read the [inventory](#inventory) can get a token
+of their own that does nothing else (`GANTRY_INVENTORY_TOKEN`). With
 the cookie, changing requests (POST, PUT, PATCH, DELETE) must come from the
 same origin (`Origin` header), which protects against cross-site request
 forgery. The agent logs every changing request with how it was
@@ -148,6 +149,7 @@ sign-on), never with its body.
 | `DELETE /api/v1/session` | Log out; clears the cookie (public) |
 | `GET /api/v1/version` | Agent version |
 | `GET /api/v1/info` | Agent version and its Docker host: name, system, architecture, kernel, Docker and Compose versions |
+| `GET /api/v1/inventory` | The host's Compose projects with their services and containers, for external clients; also with `GANTRY_INVENTORY_TOKEN` (see [Inventory](#inventory)) |
 | `GET /api/v1/stacks` | All stacks with status; `dockerAvailable` and `warnings` |
 | `GET /api/v1/volumes` | Volumes of all Compose projects with their size on disk, including leftovers of deleted stacks; measured by Docker, kept for a minute |
 | `POST /api/v1/stacks` | Create a managed stack from `{name, compose, env?}` |
@@ -176,6 +178,81 @@ responses are sent with `Cache-Control: no-store`. Request bodies are limited
 to 4 MiB (4 KiB for the login); larger ones are refused with `413
 request_too_large`. Requests must arrive within a minute; responses such as
 event streams may run as long as needed.
+
+### Inventory
+
+`GET /api/v1/inventory` is for external clients that keep an inventory of
+Docker hosts, such as a CMDB or a monitoring system: the host, its Compose
+projects (managed and external), their services and containers. It reads
+only, and returns a fixed set of fields: no Compose files, environment
+variables, labels or host paths.
+
+Give such a client the **inventory token**, not `GANTRY_TOKEN`, which is as
+good as root on the host. The inventory token opens this route and nothing
+else. It is optional: without one, the agent starts as usual and only
+`GANTRY_TOKEN` and the web UI's sessions can read the inventory. For an
+agent installed from the package:
+
+```bash
+openssl rand -hex 24 | sudo install -m 0600 -o gantry -g gantry /dev/stdin /etc/gantry/inventory-token
+echo GANTRY_INVENTORY_TOKEN_FILE=/etc/gantry/inventory-token | sudo tee -a /etc/gantry/gantry.env
+sudo systemctl restart gantry-agent
+```
+
+```bash
+curl -H "Authorization: Bearer $GANTRY_INVENTORY_TOKEN" http://127.0.0.1:7070/api/v1/inventory
+```
+
+```json
+{
+  "schemaVersion": 1,
+  "agentVersion": "0.3.0",
+  "dockerAvailable": true,
+  "scan": { "status": "complete", "startedAt": "2026-01-15T08:30:00Z", "problems": [] },
+  "host": { "id": "5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68", "name": "docker-host-1" },
+  "stacks": [
+    {
+      "name": "shop", "management": "managed", "status": "running",
+      "services": [
+        {
+          "name": "web",
+          "containers": [
+            {
+              "id": "1f7c3e9a5b0d864272e8f1c6d9a3b50e4c7f2a8d6b19e035c8f4a7d2b6e1903c",
+              "name": "shop-web-1", "image": "nginx:1.29", "state": "running", "health": "none"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Only `"status": "complete"` in `scan` allows conclusions from what is
+missing.** An empty inventory is `complete` without stacks. `incomplete`
+means something couldn't be read (`problems` says what) and
+`docker_unavailable` that Docker doesn't answer; then, and with any response
+other than 200, a missing entry doesn't mean it was removed. Some problems
+last until someone fixes them, e.g. a Compose file with an error, or a
+`GANTRY_STACKS_DIR` that doesn't exist: create it, even if it stays empty.
+If it is on a file system of its own, make sure the agent starts after that
+is mounted: an empty mount point looks like no stacks.
+
+**Keys:** a host is identified by `host.id` (Docker's engine ID), a stack by
+its host and `name`, a service by its stack and `name`, a container by `id`.
+
+- Updates recreate containers: the `id` changes, the service stays. Link to
+  the service what should last.
+- gantry has no stack IDs of its own, so the Compose project name is the
+  key: **a renamed stack is a new one.** The old one disappears, or stays
+  listed as `external` while it still has containers.
+- The engine ID changes if Docker's data directory is set up anew, and
+  cloned machines can share one.
+
+Containers outside Compose projects and those of `docker compose run` aren't
+listed. The spec has the details, more examples and the problem codes
+([`getInventory`](api/openapi.yaml)).
 
 ### Live changes
 
@@ -391,6 +468,8 @@ gh attestation verify gantry-agent_0.2.0_amd64.deb -R pixl-media/gantry
 | `GANTRY_TOKEN_FILE` | (none) | Instead of `GANTRY_TOKEN`: a file holding the token, e.g. a systemd credential (`LoadCredential=`) or a Docker secret, so it isn't in the process environment |
 | `GANTRY_UI_TOKEN` | (none) | Token for the web UI login, only there. Same rules as `GANTRY_TOKEN`, and different from it. Without it, the web login is off |
 | `GANTRY_UI_TOKEN_FILE` | (none) | Instead of `GANTRY_UI_TOKEN`: a file holding it |
+| `GANTRY_INVENTORY_TOKEN` | (none) | Token for external clients that only read the [inventory](#inventory), as `Authorization: Bearer`; it opens nothing else. Optional. Same rules as `GANTRY_TOKEN`, and different from both others |
+| `GANTRY_INVENTORY_TOKEN_FILE` | (none) | Instead of `GANTRY_INVENTORY_TOKEN`: a file holding it, readable only by the agent |
 | `GANTRY_STACKS_DIR` | `/opt/stacks` | Directory with the managed stacks (same default as Dockge) |
 | `GANTRY_LISTEN` | `127.0.0.1:7070` (image: `:7070`) | Listen address. The binary only accepts local connections by default; set e.g. `:7070` to reach it from other hosts |
 | `GANTRY_TRUSTED_PROXIES` | (none) | Reverse proxies (IP addresses or CIDR prefixes, comma-separated) whose `X-Forwarded-For` and `X-Forwarded-Proto` the agent believes, such as the web UI's container. Then every client behind them has its own login limit |
@@ -407,10 +486,10 @@ gh attestation verify gantry-agent_0.2.0_amd64.deb -R pixl-media/gantry
 | `GANTRY_OIDC_SCOPES` | `openid profile email` | Scopes to ask the provider for; add `groups` for providers that send groups only then (e.g. Dex) |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker socket (only `unix://` is supported) |
 
-**Two tokens:** if one leaks or lands in the wrong place, replace just that
-one: set a new value and restart the agent. Restarting ends all sessions,
-including any opened with the old token; whatever uses the other token keeps
-working.
+**Separate tokens:** if one leaks or lands in the wrong place, replace just
+that one: set a new value and restart the agent. Restarting ends all
+sessions, including any opened with the old token; whatever uses another
+token keeps working.
 
 The stacks directory uses the same default and layout as Dockge, so gantry
 picks up existing Dockge stacks without configuration. If the directory

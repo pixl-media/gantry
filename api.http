@@ -15,6 +15,10 @@ GET {{host}}/api/v1/session/methods
 GET {{host}}/api/v1/version
 Authorization: Bearer {{token}}
 
+### Inventory for external clients (with GANTRY_INVENTORY_TOKEN too, which works nowhere else)
+GET {{host}}/api/v1/inventory
+Authorization: Bearer {{token}}
+
 ### List stacks
 GET {{host}}/api/v1/stacks
 Authorization: Bearer {{token}}

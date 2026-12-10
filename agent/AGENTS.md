@@ -37,7 +37,9 @@ Run from the repo root:
   files: validated atomic writes, versions, layout-preserving `.env`),
   `internal/tlscert` (the TLS certificate from files, reloaded when they
   change), `internal/volumes` (volume sizes from Docker, one shared
-  measurement kept for a minute),
+  measurement kept for a minute), `internal/inventory` (the inventory for
+  external clients, and whether it is complete; concurrent requests share a
+  scan),
   `internal/api` (HTTP wiring, auth and mapping to generated types).
 - Container state comes from the Engine API; anything that is Compose logic
   goes through the `docker compose` CLI (see `docs/decisions.md`).
@@ -88,6 +90,13 @@ The root `AGENTS.md` has the rules for both parts. In the agent:
   bearer (`validAPIToken`), `GANTRY_UI_TOKEN` only at the login
   (`validUIToken`). Never accept one in the other's place; an empty one
   turns its way in off.
+- **The inventory token** ([decision 31](../docs/decisions.md#31-inventory-for-external-clients)) works only on `inventoryRoutes`
+  (`agent/internal/api/auth.go`); anywhere else it is a wrong token. Using it
+  must never clear a client's failed attempts. The response's fields are
+  listed in `TestInventoryFields`: no Compose content, variables, labels or
+  paths, no error texts, also not in the log. Whatever a scan skips must make
+  it incomplete (a `stacks.Problem`), because clients delete what is missing
+  from a complete one.
 - **Sessions live in memory** (`session.Store`); logout revokes them. Wrong
   tokens, by login or bearer header, count against one limiter; never let
   the right token past it while a client is blocked.

@@ -304,12 +304,12 @@ func (m *Manager) Target(ctx context.Context, name string) (compose.Project, err
 	if !ValidName(name) {
 		return compose.Project{}, ErrInvalidName
 	}
-	managed, _, err := m.scan(name)
+	found, err := m.scan(name)
 	if err != nil {
 		return compose.Project{}, err
 	}
-	if len(managed) == 1 {
-		st := managed[0]
+	if len(found.stacks) == 1 {
+		st := found.stacks[0]
 		return compose.Project{Name: st.name, Dir: st.path, File: st.composeFile}, nil
 	}
 	containers, err := m.docker.ListComposeContainers(ctx)
@@ -334,6 +334,9 @@ type stack struct {
 	containers  []docker.Container // excluding one-off containers
 	warnings    []string
 	missing     []MissingAccess // managed stacks: access the agent lacks
+	// servicesUnknown: Compose couldn't read the services, so there are
+	// only those with containers.
+	servicesUnknown bool
 }
 
 type snapshot struct {
@@ -341,19 +344,25 @@ type snapshot struct {
 	dockerAvailable bool
 	warnings        []string
 	dirMissing      []MissingAccess // access to the stacks directory
+	// invalidProjects: there are containers whose Compose project has no
+	// valid name; it isn't in stacks.
+	invalidProjects bool
 }
 
 // collect merges the stacks directory with the Docker state. If only is not
 // empty, it returns at most the stack with that name.
 func (m *Manager) collect(ctx context.Context, only string) (snapshot, error) {
-	var snap snapshot
-
-	managed, warnings, err := m.scan(only)
+	found, err := m.scan(only)
 	if err != nil {
-		return snap, err
+		return snapshot{}, err
 	}
-	snap.warnings = warnings
-	snap.dirMissing = m.dirAccess()
+	return m.merge(ctx, only, found), nil
+}
+
+// merge adds the Docker state to what scan found in the stacks directory.
+func (m *Manager) merge(ctx context.Context, only string, found scanned) snapshot {
+	managed := found.stacks
+	snap := snapshot{warnings: found.warnings, dirMissing: m.dirAccess()}
 	for _, st := range managed {
 		st.missing = stackAccess(st.path, st.composeFile)
 	}
@@ -389,6 +398,7 @@ func (m *Manager) collect(ctx context.Context, only string) (snapshot, error) {
 			continue
 		}
 		if !ValidName(project) {
+			snap.invalidProjects = true
 			snap.warnings = append(snap.warnings, fmt.Sprintf("ignoring Compose project %q: not a valid project name", project))
 			continue
 		}
@@ -396,13 +406,27 @@ func (m *Manager) collect(ctx context.Context, only string) (snapshot, error) {
 	}
 
 	slices.SortFunc(snap.stacks, func(a, b *stack) int { return strings.Compare(a.name, b.name) })
-	return snap, nil
+	return snap
+}
+
+// scanned is what scan found in the stacks directory.
+type scanned struct {
+	stacks   []*stack
+	warnings []string
+	// dirMissing: the stacks directory doesn't exist.
+	dirMissing bool
+	// unreadable names directories that the agent can't look into, so it
+	// can't tell whether they are stacks.
+	unreadable []string
 }
 
 // scan reads the managed stacks from the stacks directory.
-func (m *Manager) scan(only string) ([]*stack, []string, error) {
+func (m *Manager) scan(only string) (scanned, error) {
+	var found scanned
 	if !m.DirExists() {
-		return nil, []string{fmt.Sprintf("stacks directory %s does not exist", m.dir)}, nil
+		found.dirMissing = true
+		found.warnings = []string{fmt.Sprintf("stacks directory %s does not exist", m.dir)}
+		return found, nil
 	}
 	var names []string
 	if only != "" {
@@ -410,15 +434,13 @@ func (m *Manager) scan(only string) ([]*stack, []string, error) {
 	} else {
 		entries, err := os.ReadDir(m.dir)
 		if err != nil {
-			return nil, nil, fmt.Errorf("reading stacks directory: %w", err)
+			return scanned{}, fmt.Errorf("reading stacks directory: %w", err)
 		}
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
 	}
 
-	var stacks []*stack
-	var warnings []string
 	for _, name := range names {
 		if strings.HasPrefix(name, ".") {
 			continue
@@ -426,13 +448,16 @@ func (m *Manager) scan(only string) ([]*stack, []string, error) {
 		path := filepath.Join(m.dir, name)
 		info, err := os.Lstat(path)
 		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) && ValidName(name) {
+				found.unreadable = append(found.unreadable, name)
+			}
 			continue
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
 			// Editing it would change files outside the stacks directory.
 			// Its containers still show up as an unmanaged stack.
 			if target, err := os.Stat(path); err == nil && target.IsDir() {
-				warnings = append(warnings, fmt.Sprintf("skipping %q: a symbolic link; gantry only manages real directories", name))
+				found.warnings = append(found.warnings, fmt.Sprintf("skipping %q: a symbolic link; gantry only manages real directories", name))
 			}
 			continue
 		}
@@ -440,20 +465,23 @@ func (m *Manager) scan(only string) ([]*stack, []string, error) {
 			continue
 		}
 		if !ValidName(name) {
-			warnings = append(warnings, fmt.Sprintf("skipping directory %q: not a valid Compose project name (lowercase letters, digits, - and _)", name))
+			found.warnings = append(found.warnings, fmt.Sprintf("skipping directory %q: not a valid Compose project name (lowercase letters, digits, - and _)", name))
 			continue
 		}
-		file, problem := findComposeFile(path)
+		file, problem, err := findComposeFile(path)
+		if err != nil {
+			found.unreadable = append(found.unreadable, name)
+		}
 		if file == "" {
 			if problem == "" {
 				problem = "no Compose file"
 			}
-			warnings = append(warnings, fmt.Sprintf("skipping directory %q: %s", name, problem))
+			found.warnings = append(found.warnings, fmt.Sprintf("skipping directory %q: %s", name, problem))
 			continue
 		}
-		stacks = append(stacks, &stack{name: name, managed: true, path: path, composeFile: file})
+		found.stacks = append(found.stacks, &stack{name: name, managed: true, path: path, composeFile: file})
 	}
-	return stacks, warnings, nil
+	return found, nil
 }
 
 // loadServices reads the defined services of managed stacks via Compose, in
@@ -477,6 +505,7 @@ func (m *Manager) loadServices(ctx context.Context, stacks []*stack) {
 					st.warnings = append(st.warnings, "Compose can't read this stack's files; run `docker compose config` in its directory, or save the Compose file in the editor, to see why")
 				}
 				services = containerServices(st.containers)
+				st.servicesUnknown = true
 			}
 			st.services = services
 		})
@@ -584,21 +613,25 @@ func containerServices(cs []docker.Container) []string {
 
 // findComposeFile returns the Compose file in dir, the one Compose itself
 // would use. If that one is a symbolic link, it returns "" and the reason.
-func findComposeFile(dir string) (string, string) {
+// The error is set if it found none but couldn't look everywhere.
+func findComposeFile(dir string) (file, problem string, err error) {
 	for _, name := range composeFileNames {
 		p := filepath.Join(dir, name)
-		info, err := os.Lstat(p)
-		if err != nil {
+		info, statErr := os.Lstat(p)
+		if statErr != nil {
+			if !errors.Is(statErr, fs.ErrNotExist) {
+				err = statErr
+			}
 			continue
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
-			return "", fmt.Sprintf("%s is a symbolic link; gantry only manages regular files", name)
+			return "", fmt.Sprintf("%s is a symbolic link; gantry only manages regular files", name), nil
 		}
 		if info.Mode().IsRegular() {
-			return p, ""
+			return p, "", nil
 		}
 	}
-	return "", ""
+	return "", "", err
 }
 
 // readComposeFile returns the raw content of a Compose file, or nil and a

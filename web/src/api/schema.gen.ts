@@ -70,6 +70,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inventory for external clients
+         * @description The Docker host, its Compose projects, their services and containers,
+         *     for external clients that keep an inventory. Read-only, and made of
+         *     the fields below only: no Compose files, no environment variables,
+         *     no labels, no paths on the host.
+         *
+         *     **Access:** besides the usual ways in, this is the only route that
+         *     accepts the optional `GANTRY_INVENTORY_TOKEN`. That token works
+         *     nowhere else.
+         *
+         *     **Version:** `schemaVersion` is the version of this contract. New
+         *     optional fields and new values of `scan.status`,
+         *     `scan.problems[].code`, `management`, `status`, `state` and `health`
+         *     may appear without a new version; anything else raises it. Clients
+         *     refuse versions they don't know, treat an unknown `scan.status` like
+         *     `incomplete`, and other unknown values like `unknown`.
+         *
+         *     **Complete or not:** only with `scan.status` `complete` was
+         *     everything read, and only then may a client take a missing entry for
+         *     a deleted one. An empty inventory is `complete` with no stacks. With
+         *     `incomplete`, something couldn't be read, and `scan.problems` says
+         *     what; with `docker_unavailable`, Docker couldn't be asked at all.
+         *     With either of them, and with any response other than 200, missing
+         *     entries mean nothing: keep what was known. The entries that are
+         *     listed are current, except that without Docker's answer no
+         *     containers are listed and every `status` is `unknown`.
+         *
+         *     **Parents and keys:** each level is nested in its parent.
+         *
+         *     | Object | Key | Stable |
+         *     |---|---|---|
+         *     | Host | `host.id` | Until Docker's data directory is set up anew. Cloned machines can share one. |
+         *     | Stack | host and `name` | While the Compose project keeps its name. |
+         *     | Service | stack and `name` | While the Compose file keeps the name. |
+         *     | Container | `id` | Until it is recreated, e.g. by an update. |
+         *
+         *     A recreated container has a new `id` in the same service, so refer
+         *     to the service for anything that should last. gantry has no stack
+         *     IDs of its own: a renamed stack is a new one, and the old one
+         *     disappears. If containers are left over under the old name, it stays
+         *     listed as `external` until they are removed.
+         *
+         *     **Not included:** containers that don't belong to a Compose project,
+         *     and those of `docker compose run`. External projects are known only
+         *     by their containers, so they are listed only while they have some.
+         *     The same goes for services in inactive Compose profiles.
+         */
+        get: operations["getInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -746,6 +810,121 @@ export interface components {
              */
             composeVersion?: string;
         };
+        Inventory: {
+            /**
+             * @description The version of this contract, currently 1.
+             * @example 1
+             */
+            schemaVersion: number;
+            /** @example 0.3.0 */
+            agentVersion: string;
+            /** @description Docker answered. False only with `scan.status` `docker_unavailable`. */
+            dockerAvailable: boolean;
+            scan: components["schemas"]["InventoryScan"];
+            host: components["schemas"]["InventoryHost"];
+            /** @description The Compose projects, sorted by name. */
+            stacks: components["schemas"]["InventoryStack"][];
+        };
+        InventoryScan: {
+            status: components["schemas"]["InventoryScanStatus"];
+            /**
+             * Format: date-time
+             * @description When reading began; later changes may be missing.
+             */
+            startedAt: string;
+            /** @description What couldn't be read; empty exactly if `status` is `complete`. */
+            problems: components["schemas"]["InventoryProblem"][];
+        };
+        /**
+         * @description `complete`: everything was read; a missing entry doesn't exist.
+         *     `incomplete`: something couldn't be read.
+         *     `docker_unavailable`: Docker couldn't be asked.
+         * @enum {string}
+         */
+        InventoryScanStatus: "complete" | "incomplete" | "docker_unavailable";
+        InventoryProblem: {
+            /**
+             * @description `docker_unavailable`: Docker doesn't answer.
+             *     `containers_unknown`: Docker answers, but didn't list its containers.
+             *     `host_id_unknown`: Docker didn't tell its engine ID.
+             *     `stacks_dir_unavailable`: `GANTRY_STACKS_DIR` doesn't exist or can't be read, so managed stacks are unknown.
+             *     `stack_unreadable`: the agent can't look into a directory there.
+             *     `services_unknown`: Compose can't read the stack's files; only services with containers are listed.
+             *     `invalid_project_name`: a container's Compose project has no valid name; it isn't listed.
+             *     `container_without_service`: a container of the stack names no service; it isn't listed.
+             * @enum {string}
+             */
+            code: "docker_unavailable" | "containers_unknown" | "host_id_unknown" | "stacks_dir_unavailable" | "stack_unreadable" | "services_unknown" | "invalid_project_name" | "container_without_service";
+            /**
+             * @description The stack's name, if the problem is about one.
+             * @example shop
+             */
+            stack?: string;
+        };
+        /** @description The Docker host. Fields Docker didn't tell are left out. */
+        InventoryHost: {
+            /**
+             * @description Docker's engine ID.
+             * @example 5c1f7a52-9d0e-4b6c-8f3a-2e7d41b09c68
+             */
+            id?: string;
+            /** @example docker-host-1 */
+            name?: string;
+        };
+        InventoryStack: {
+            /**
+             * @description The Compose project name, which identifies the stack on its host.
+             * @example shop
+             */
+            name: string;
+            management: components["schemas"]["InventoryManagement"];
+            status: components["schemas"]["StackStatus"];
+            /** @description Sorted by name. */
+            services: components["schemas"]["InventoryService"][];
+        };
+        /**
+         * @description `managed`: gantry manages the stack; it lives in `GANTRY_STACKS_DIR`.
+         *     `external`: a Compose project from elsewhere, which gantry only shows.
+         *     `unknown`: can't be told, because the agent couldn't look there.
+         * @enum {string}
+         */
+        InventoryManagement: "managed" | "external" | "unknown";
+        InventoryService: {
+            /**
+             * @description The Compose service name, which identifies the service in its stack.
+             * @example web
+             */
+            name: string;
+            /**
+             * @description Sorted by name. Empty if the service has none; also without
+             *     Docker's answer (`scan.status`).
+             */
+            containers: components["schemas"]["InventoryContainer"][];
+        };
+        InventoryContainer: {
+            /**
+             * @description The full container ID (64 hex digits).
+             * @example 1f7c3e9a5b0d864272e8f1c6d9a3b50e4c7f2a8d6b19e035c8f4a7d2b6e1903c
+             */
+            id: string;
+            /** @example shop-web-1 */
+            name: string;
+            /**
+             * @description The image as Docker lists it; its ID if it has no tag any more.
+             * @example nginx:1.29
+             */
+            image: string;
+            /**
+             * @description Docker's container state; `unknown` if it is none of the others.
+             * @enum {string}
+             */
+            state: "created" | "running" | "paused" | "restarting" | "removing" | "exited" | "dead" | "unknown";
+            /**
+             * @description The result of the image's or service's health check; `none` without one.
+             * @enum {string}
+             */
+            health: "healthy" | "unhealthy" | "starting" | "none";
+        };
         /**
          * @description `running`: every service has a running container.
          *     `partial`: some services have a running container.
@@ -1159,6 +1338,53 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    getInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description The inventory, also if it is incomplete or Docker is
+             *     unavailable; `scan.status` tells.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inventory"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `https_required`: sent over plain HTTP from an internet address. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description `too_many_attempts`: too many wrong tokens from this client; wait
+             *     `Retry-After` seconds.
+             */
+            429: {
+                headers: {
+                    /** @description Seconds until the next attempt is allowed. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getSession: {

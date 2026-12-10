@@ -36,6 +36,7 @@ here instead of editing history.
 28. [Packages and releases](#28-packages-and-releases)
 29. [Write access: checked, never changed](#29-write-access-checked-never-changed)
 30. [Single sign-on with OIDC](#30-single-sign-on-with-oidc)
+31. [Inventory for external clients](#31-inventory-for-external-clients)
 
 ## 1. Agent in Go
 
@@ -656,6 +657,9 @@ scripts included.
 UI only. Its sessions have the same power; `GANTRY_UI_TOKEN` becomes
 optional next to it.
 
+*Extended by [decision 31](#31-inventory-for-external-clients):* a third token, with less power: it only
+reads the inventory.
+
 ## 27. TLS in the agent
 
 **Decided 2026-11-17.** The agent serves HTTPS itself when `GANTRY_TLS_CERT`
@@ -806,3 +810,44 @@ gantry shouldn't build itself ([decision 25](#25-scope-a-lightweight-manager-for
   logout), claims from the userinfo endpoint, another claim name for groups,
   roles. Taking someone off the allow list takes effect at their next
   login; a restart of the agent ends all sessions at once.
+
+## 31. Inventory for external clients
+
+**Decided 2026-12-10.** Clients that keep an inventory of Docker hosts need
+to know which Compose projects, services and containers a host has. Until
+now that took `GANTRY_TOKEN`, which is root-equivalent, and endpoints that
+return Compose files along with the rest.
+
+- **A token that can only read this:** `GANTRY_INVENTORY_TOKEN` (or
+  `_FILE`), optional, checked like the others and different from both. The
+  auth middleware accepts it on the entries in `inventoryRoutes` and treats
+  it as a wrong token everywhere else, so new routes are closed to it by
+  default. `GANTRY_TOKEN` and sessions keep their full rights, on this route
+  too. It isn't a way to manage the host, so the agent still needs one of
+  those.
+- **It doesn't clear failed attempts.** A correct API token clears a
+  client's count of wrong tokens ([decision 20](#20-hardening-after-the-first-security-review)); if this one did, its
+  holder could guess the API token without a limit by reading the inventory
+  in between. A blocked client waits with this token too.
+- **A contract of its own:** `GET /api/v1/inventory` with a `schemaVersion`
+  and a fixed set of fields, rather than opening `GET /stacks` to the token.
+  No Compose files, variables, labels, inspect data or host paths; problems
+  are codes, never error texts, in the response and in the log. A test
+  lists the fields.
+- **Complete or not is explicit.** Clients delete what is missing, so the
+  inventory says whether it may be missing only because it couldn't be read:
+  `scan.status` is `complete`, `incomplete` or `docker_unavailable`.
+  Whatever is skipped makes it `incomplete`, with a code. That includes a
+  missing stacks directory, which may be a file system that isn't mounted;
+  hosts without managed stacks need an empty one. One status for all of it
+  instead of one per stack: a simple rule is harder to get wrong, and finer
+  ones can be added.
+- **200 also without Docker,** like `GET /stacks` and `GET /info`: the
+  agent answers, and Docker's state is part of the answer.
+- **Keys:** Docker's engine ID for the host and the Compose project name
+  for a stack, because gantry keeps no state ([decision 25](#25-scope-a-lightweight-manager-for-one-host)) and so has no
+  IDs of its own. Renaming a stack makes it a new one.
+- **One scan at a time,** shared by concurrent requests and limited to a
+  minute: a scan can start Compose processes, and this token shouldn't be
+  able to start any number of them.
+- Not now: containers outside Compose projects.
