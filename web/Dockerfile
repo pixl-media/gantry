@@ -5,7 +5,7 @@
 
 # The static files are the same for every platform: build them once, on the
 # native platform, without emulation.
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS build
 WORKDIR /app
 RUN npm install -g pnpm@10.18.3
 COPY package.json pnpm-lock.yaml ./
