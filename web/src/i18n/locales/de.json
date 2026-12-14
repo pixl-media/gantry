@@ -189,7 +189,8 @@
     "docker_unavailable": "Docker ist gerade nicht erreichbar. Versuch es gleich noch einmal.",
     "https_required": "Aus Sicherheitsgründen nimmt gantry Anmeldungen aus dem Internet nur über HTTPS an. Betreibe es hinter einem Reverse Proxy mit HTTPS.",
     "service_not_found": "Diesen Service gibt es (nicht mehr) in der Compose-Datei.",
-    "no_file_access": "Der Agent darf diese Dateien auf dem Host nicht ändern. Die Seite des Stacks zeigt, was fehlt."
+    "no_file_access": "Der Agent darf diese Dateien auf dem Host nicht ändern. Die Seite des Stacks zeigt, was fehlt.",
+    "agent_unreachable": "Der gantry-Agent ist gerade nicht erreichbar. Sobald er wieder antwortet, geht es hier von selbst weiter."
   },
   "notFound": {
     "title": "Seite nicht gefunden",

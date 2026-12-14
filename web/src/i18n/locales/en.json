@@ -189,7 +189,8 @@
     "docker_unavailable": "Docker can't be reached right now. Try again in a moment.",
     "https_required": "For security, gantry only accepts logins from the internet over HTTPS. Put it behind a reverse proxy with HTTPS.",
     "service_not_found": "This service isn't in the Compose file (any more).",
-    "no_file_access": "The agent may not change these files on the host. The stack's page shows what's missing."
+    "no_file_access": "The agent may not change these files on the host. The stack's page shows what's missing.",
+    "agent_unreachable": "The gantry agent can't be reached right now. This page carries on by itself once it answers again."
   },
   "notFound": {
     "title": "Page not found",

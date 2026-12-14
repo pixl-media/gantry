@@ -15,6 +15,7 @@ const translated = [
   'docker_unavailable',
   'https_required',
   'no_file_access',
+  'agent_unreachable',
 ] as const;
 
 type TranslatedCode = (typeof translated)[number];
