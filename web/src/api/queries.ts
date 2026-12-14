@@ -1,9 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { $api } from './client';
-import { useRefreshInterval } from './live';
+import { $api, isAgentUnreachable } from './client';
+import { pollInterval, useRefreshInterval } from './live';
 
 export function useSession() {
-  return $api.useQuery('get', '/api/v1/session', {}, { retry: false });
+  return $api.useQuery(
+    'get',
+    '/api/v1/session',
+    {},
+    {
+      retry: false,
+      // Carry on by itself once the agent is back.
+      refetchInterval: (query) =>
+        isAgentUnreachable(query.state.error) ? pollInterval : false,
+    },
+  );
 }
 
 /** The agent's version; it changes only with an update and a restart. */

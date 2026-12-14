@@ -10,7 +10,11 @@ export type EnvFile = components['schemas']['EnvFile'];
 export type StackStatus = components['schemas']['StackStatus'];
 export type Operation = components['schemas']['Operation'];
 export type OperationStatus = components['schemas']['OperationStatus'];
-export type ApiError = components['schemas']['Error'];
+type AgentError = components['schemas']['Error'];
+/** An error from the agent, or the web UI's own when the agent is down. */
+export type ApiError = Omit<AgentError, 'code'> & {
+  code?: AgentError['code'] | typeof agentUnreachable;
+};
 export type Container = components['schemas']['Container'];
 export type Service = components['schemas']['Service'];
 export type ServiceAction = components['schemas']['ServiceAction'];
@@ -33,6 +37,29 @@ const unauthorized: Middleware = {
   },
 };
 
+/** Code of the error made up here when the agent itself didn't answer. */
+const agentUnreachable = 'agent_unreachable';
+
+/**
+ * Gives failed responses without a body one. The proxy in front of the agent
+ * answers an empty 502 while the agent is down, e.g. during an update, and
+ * openapi-react-query takes a failure without a body for a success without
+ * data.
+ */
+const emptyErrors: Middleware = {
+  async onResponse({ response }) {
+    if (response.ok || (await response.clone().text()) !== '') return;
+    const unreachable = [502, 503, 504].includes(response.status);
+    return Response.json(
+      {
+        error: `HTTP ${response.status}`,
+        ...(unreachable && { code: agentUnreachable }),
+      },
+      { status: response.status },
+    );
+  },
+};
+
 // Same origin as the page: the session cookie is sent automatically, and the
 // token is never handled by this code after logging in.
 export const fetchClient = createFetchClient<paths>({
@@ -41,7 +68,7 @@ export const fetchClient = createFetchClient<paths>({
   // Resolved per call, so tests can replace fetch.
   fetch: (request) => globalThis.fetch(request),
 });
-fetchClient.use(unauthorized);
+fetchClient.use(unauthorized, emptyErrors);
 
 export const $api = createClient(fetchClient);
 
@@ -51,4 +78,9 @@ export function apiError(error: unknown): ApiError | undefined {
     return error as ApiError;
   }
   return undefined;
+}
+
+/** Whether a request failed because the agent is down or restarting. */
+export function isAgentUnreachable(error: unknown): boolean {
+  return apiError(error)?.code === agentUnreachable;
 }
